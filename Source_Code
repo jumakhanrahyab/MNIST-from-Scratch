@@ -1,0 +1,137 @@
+import numpy as np
+import pandas as pd
+
+# 1. LOAD MNIST FROM CSV (NO HEADER!)
+
+print("Loading MNIST CSV files...")
+
+train_path = "MNIST_CSV/mnist_train.csv"
+test_path  = "MNIST_CSV/mnist_test.csv"
+
+# IMPORTANT: CSV HAS NO HEADER
+mnist_train = pd.read_csv(train_path, header=None)
+mnist_test  = pd.read_csv(test_path, header=None)
+
+print("Train shape:", mnist_train.shape)
+print("Test shape:", mnist_test.shape)
+
+# Column 0 is label
+y_train = mnist_train.iloc[:, 0].values.astype(np.int64)
+X_train = mnist_train.iloc[:, 1:].values.astype(np.float32)
+
+y_test = mnist_test.iloc[:, 0].values.astype(np.int64)
+X_test = mnist_test.iloc[:, 1:].values.astype(np.float32)
+
+# Normalize (0–255 -> 0–1)
+X_train /= 255.0
+X_test /= 255.0
+
+print("Data ready!\n")
+
+# 2. NETWORK HYPERPARAMETERS
+
+input_size = 784         # 28 × 28
+hidden_size = 64
+num_classes = 10
+learning_rate = 0.1
+epochs = 2000
+batch_size = 64
+
+rng = np.random.default_rng(42)
+
+# 3. INITIALIZE WEIGHTS
+
+W1 = rng.normal(0, 0.01, size=(input_size, hidden_size))
+b1 = np.zeros(hidden_size)
+
+W2 = rng.normal(0, 0.01, size=(hidden_size, num_classes))
+b2 = np.zeros(num_classes)
+
+# 4. ACTIVATION + LOSS FUNCTIONS
+
+def relu(x):
+    return np.maximum(0, x)
+
+def softmax(logits):
+    shifted = logits - np.max(logits, axis=1, keepdims=True)
+    exp_scores = np.exp(shifted)
+    return exp_scores / np.sum(exp_scores, axis=1, keepdims=True)
+
+def cross_entropy_loss(probs, y):
+    batch_size = probs.shape[0]
+    correct_logprobs = -np.log(probs[np.arange(batch_size), y])
+    return np.mean(correct_logprobs)
+
+def get_batch(X, y, batch_size):
+    idx = rng.choice(len(X), batch_size, replace=False)
+    return X[idx], y[idx]
+
+# 5. FORWARD + BACKWARD PASS
+
+def forward_backward(X, y):
+    global W1, b1, W2, b2
+
+    # ---------- FORWARD ----------
+    z1 = X @ W1 + b1
+    a1 = relu(z1)
+    logits = a1 @ W2 + b2
+    probs = softmax(logits)
+    loss = cross_entropy_loss(probs, y)
+
+    # ---------- BACKPROP ----------
+    batch_size = X.shape[0]
+
+    y_one_hot = np.zeros_like(probs)
+    y_one_hot[np.arange(batch_size), y] = 1
+
+    dlogits = (probs - y_one_hot) / batch_size
+
+    dW2 = a1.T @ dlogits
+    db2 = dlogits.sum(axis=0)
+
+    da1 = dlogits @ W2.T
+    dz1 = da1 * (z1 > 0)
+
+    dW1 = X.T @ dz1
+    db1 = dz1.sum(axis=0)
+
+    return loss, dW1, db1, dW2, db2
+
+# 6. PREDICTION + ACCURACY
+
+def predict(X):
+    z1 = X @ W1 + b1
+    a1 = relu(z1)
+    logits = a1 @ W2 + b2
+    probs = softmax(logits)
+    return np.argmax(probs, axis=1)
+
+def accuracy(X, y):
+    y_pred = predict(X)
+    return np.mean(y_pred == y)
+
+# 7. TRAINING LOOP
+
+print("Training started...\n")
+
+for epoch in range(1, epochs + 1):
+    X_batch, y_batch = get_batch(X_train, y_train, batch_size)
+    loss, dW1, db1, dW2, db2 = forward_backward(X_batch, y_batch)
+
+    # Gradient descent
+    W1 -= learning_rate * dW1
+    b1 -= learning_rate * db1
+    W2 -= learning_rate * dW2
+    b2 -= learning_rate * db2
+
+    if epoch % 100 == 0:
+        print(f"Epoch {epoch}/{epochs} - Loss: {loss:.4f}")
+
+# 8. FINAL EVALUATION
+
+print("\nEvaluating...\n")
+train_acc = accuracy(X_train[:5000], y_train[:5000])
+test_acc  = accuracy(X_test, y_test)
+
+print(f"Training accuracy (5k samples): {train_acc:.4f}")
+print(f"Test accuracy: {test_acc:.4f}")
